@@ -102,3 +102,11 @@ def information_curve(model, loader, device, forget_class=0, epochs=10, f_lr=2e-
                 count+=len(y)
         result.append(total/count)
     return result
+
+
+def idi(original, retrain, unlearned, tolerance=1e-6):
+    o,r,u=[torch.as_tensor(v,dtype=torch.float64) for v in (original,retrain,unlearned)]
+    if o.shape != r.shape or r.shape != u.shape: raise ValueError('MI curves must align')
+    denominator=(o-r).sum().item()
+    if abs(denominator)<tolerance: return None
+    return (u-r).sum().item()/denominator
