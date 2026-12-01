@@ -305,3 +305,51 @@ def idi_report(models, membership, device, reference='retrain', repeats=1, **kwa
     denominators = [sum(o - s for o, s in zip(curves['original'][r], curves[reference][r])) for r in range(repeats)]
     return {'reference': reference, 'MI': curves, 'IDI_runs': runs,
             'IDI': {name: mean_std(v) for name, v in runs.items()}, 'denominators': denominators}
+
+
+# ---------------------------------------------------------------- probes and controls
+
+def _train_head(model, dataset, device, epochs, lr, batch, seed):
+    """Fresh head on a frozen encoder; eval mode keeps encoder BatchNorm stats fixed."""
+    torch.manual_seed(seed)
+    model = copy.deepcopy(model).to(device)
+    model.head.reset_parameters()
+    model.blocks.requires_grad_(False)
+    opt = torch.optim.Adam(model.head.parameters(), lr=lr)
+    g = torch.Generator().manual_seed(seed)
+    loader = DataLoader(dataset, batch_size=min(batch, len(dataset)), shuffle=True, generator=g)
+    model.eval()
+    for _ in range(epochs):
+        for x, y in loader:
+            loss = F.cross_entropy(model(x.to(device)), torch.as_tensor(y).to(device))
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    return model.requires_grad_(True)
+
+
+def head_recovery(model, train_aug, bench, device, fraction=.02, epochs=30, lr=1e-3, batch=64, seed=0):
+    """Paper Fig. 3: retrain only the head on `fraction` of D (forget data included).
+
+    High accuracy on the forgotten test classes means the encoder still holds
+    the forgotten information. Class-wise forgetting only.
+    """
+    if not bench.classwise:
+        return None
+    g = torch.Generator().manual_seed(seed)
+    n = max(10, round(fraction * len(bench.train_labels)))
+    idx = torch.randperm(len(bench.train_labels), generator=g)[:n].tolist()
+    probe = _train_head(model, Subset(train_aug, idx), device, epochs, lr, batch, seed)
+    sets = bench.splits()
+    return {'recovery_TA_forget': _pct(accuracy(outputs(probe, sets['test_forget'], device))),
+            'recovery_TA': _pct(accuracy(outputs(probe, sets['test'], device))),
+            'samples': n}
+
+
+def head_only_control(original, retain_aug, device, epochs=10, lr=1e-3, batch=128, seed=0):
+    """Shallow-unlearning control: Original encoder, new head trained on D_r only.
+
+    In the spirit of the paper's head-distillation (HD) baseline (not the same
+    procedure): it should look forgotten to black-box metrics while IDI stays high.
+    """
+    return _train_head(original, retain_aug, device, epochs, lr, batch, seed)
