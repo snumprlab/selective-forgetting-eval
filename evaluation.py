@@ -353,3 +353,41 @@ def head_only_control(original, retain_aug, device, epochs=10, lr=1e-3, batch=12
     procedure): it should look forgotten to black-box metrics while IDI stays high.
     """
     return _train_head(original, retain_aug, device, epochs, lr, batch, seed)
+
+
+# ---------------------------------------------------------------- verification
+
+def _check(ok, detail):
+    return {'pass': bool(ok), 'detail': detail}
+
+
+def sanity_checks(black, idi, reference='retrain', min_attack=.55):
+    """Checks that the evaluation can be trusted. Thresholds are heuristics, not from the paper."""
+    o, s = black['original'], black[reference]
+    d = idi['denominators']
+    checks = {
+        'black_box_forgetting_signal': _check(
+            s['UA'] - o['UA'] > 1, f"UA original {o['UA']:.2f} vs {reference} {s['UA']:.2f}"),
+        'mia_attack_informative': _check(
+            o['MIA_confidence_shadow_acc'] >= min_attack,
+            f"original shadow balanced acc {o['MIA_confidence_shadow_acc']:.3f} (>= {min_attack})"),
+        'idi_denominator_positive': _check(
+            all(x > 0 for x in d), f'ID(original) per repeat: {[round(x, 4) for x in d]}'),
+    }
+    if len(d) > 1:
+        m = mean_std(d)
+        checks['idi_denominator_above_noise'] = _check(
+            m['mean'] > 2 * m['std'], f"mean {m['mean']:.4f} > 2 x std {m['std']:.4f}")
+    idis = idi['IDI']
+    if 'head_only' in black:
+        h = black['head_only']
+        checks['control_head_only_passes_black_box'] = _check(
+            abs(h['UA'] - s['UA']) < 5, f"UA head_only {h['UA']:.2f} vs {reference} {s['UA']:.2f}")
+        v = idis['head_only']['mean']
+        checks['control_head_only_caught_by_idi'] = _check(
+            v is not None and v > .5, f'IDI head_only {v}')
+    if 'random_init' in idis:
+        v = idis['random_init']['mean']
+        checks['control_random_init_idi_negative'] = _check(
+            v is not None and v < 0, f'IDI random_init {v} (read IDI with RA/TA)')
+    return checks
