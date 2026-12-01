@@ -186,3 +186,44 @@ def membership_inference(out, seed=0):
         result[f'MIA_{name}'] = 100 * hit.float().mean().item()
         result[f'MIA_{name}_shadow_acc'] = balanced
     return result
+
+
+# ---------------------------------------------------------------- black-box
+
+def jsd(a, b):
+    """Mean Jensen-Shannon divergence (nats) between two models' softmax outputs."""
+    p, q = a.softmax(1), b.softmax(1)
+    m = (0.5 * (p + q)).clamp_min(1e-12)
+
+    def kl(x):
+        return (x * (x.clamp_min(1e-12).log() - m.log())).sum(1)
+
+    return (0.5 * kl(p) + 0.5 * kl(q)).mean().item()
+
+
+def black_box(out, reference_out=None, seed=0):
+    """UA, RA, TA (and TA_forget), MIA and JSD to the reference, all in %."""
+    r = {'UA': 100 - _pct(accuracy(out['forget'])),
+         'RA': _pct(accuracy(out['retain'])),
+         'TA': _pct(accuracy(out['test']))}
+    if 'test_forget' in out:
+        r['TA_forget'] = _pct(accuracy(out['test_forget']))
+    r.update(membership_inference(out, seed))
+    if reference_out is not None:
+        r['JSD_forget'] = jsd(out['forget'][0], reference_out['forget'][0])
+        r['JSD_test'] = jsd(out['test'][0], reference_out['test'][0])
+    return r
+
+
+GAP_KEYS = ('UA', 'RA', 'TA', 'MIA_confidence')
+
+
+def gaps(results, reference='retrain'):
+    """|metric - Retrain metric| per model, as the paper reports; smaller is better."""
+    ref = results[reference]
+    table = {}
+    for name, r in results.items():
+        g = {k: abs(r[k] - ref[k]) for k in GAP_KEYS if r.get(k) is not None and ref.get(k) is not None}
+        g['avg'] = sum(g.values()) / len(g) if g else None
+        table[name] = g
+    return table
