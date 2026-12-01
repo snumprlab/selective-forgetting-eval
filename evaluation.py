@@ -227,3 +227,81 @@ def gaps(results, reference='retrain'):
         g['avg'] = sum(g.values()) / len(g) if g else None
         table[name] = g
     return table
+
+
+# ---------------------------------------------------------------- IDI
+
+class Membership(Dataset):
+    """Items (x, is_forget) for estimating I(Z_l; Y), Y = 1 for D_f, 0 for D_r."""
+
+    def __init__(self, base, indices, forget):
+        self.base, self.indices = base, list(indices)
+        forget = set(forget)
+        self.flags = [int(i in forget) for i in self.indices]
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, k):
+        x, _ = self.base[self.indices[k]]
+        return x, self.flags[k]
+
+
+def membership_set(bench, retain_fraction=1.0, seed=0):
+    """All of D_f plus a fraction of D_r (paper E.2: 10% of D_r cuts runtime 4-5x)."""
+    retain = bench.retain
+    if retain_fraction < 1:
+        g = torch.Generator().manual_seed(seed)
+        n = max(1, round(retain_fraction * len(retain)))
+        retain = [retain[i] for i in torch.randperm(len(retain), generator=g)[:n].tolist()]
+    return Membership(bench.train, bench.forget + retain, bench.forget)
+
+
+def mi_curve(model, membership, device, layers=2, epochs=10, batch=128, f_lr=2e-5, g_lr=5e-4, seed=0):
+    """InfoNCE lower bound of I(Z_l; Y) for each of the last `layers` encoder blocks."""
+    model.eval()
+    batch = min(batch, len(membership))
+    curve = []
+    for layer in range(len(model.blocks) - layers, len(model.blocks)):
+        torch.manual_seed(seed + layer)
+        g = torch.Generator().manual_seed(seed + layer)
+        loader = DataLoader(membership, batch_size=batch, shuffle=True, drop_last=True, generator=g)
+        critic = Critic(model, layer).to(device).requires_grad_(True)
+        opt = torch.optim.Adam([
+            {'params': list(critic.tail.parameters()) + list(critic.projection.parameters()), 'lr': f_lr},
+            {'params': critic.label.parameters(), 'lr': g_lr}])
+        for _ in range(epochs):
+            critic.train()
+            for x, y in loader:
+                with torch.no_grad():
+                    z = model.features(x.to(device))[layer]
+                loss = -nce_bound(critic(z, y.to(device)))
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+        critic.eval()
+        total = count = 0
+        with torch.no_grad():
+            for x, y in loader:
+                z = model.features(x.to(device))[layer]
+                total += nce_bound(critic(z, y.to(device))).item() * len(y)
+                count += len(y)
+        curve.append(total / count)
+    return curve
+
+
+def idi_report(models, membership, device, reference='retrain', repeats=1, **kwargs):
+    """IDI(theta_u) = sum_l [I_u - I_s] / sum_l [I_o - I_s]  (paper Eq. 9, theta_s = reference).
+
+    Each repeat uses fresh critic seeds, shared across models (paired), so the
+    spread over repeats measures estimator noise.
+    """
+    curves = {name: [] for name in models}
+    for r in range(repeats):
+        for name, model in models.items():
+            curves[name].append(mi_curve(model, membership, device, seed=1000 * (r + 1), **kwargs))
+    runs = {name: [idi_ratio(curves['original'][r], curves[reference][r], curves[name][r]) for r in range(repeats)]
+            for name in models}
+    denominators = [sum(o - s for o, s in zip(curves['original'][r], curves[reference][r])) for r in range(repeats)]
+    return {'reference': reference, 'MI': curves, 'IDI_runs': runs,
+            'IDI': {name: mean_std(v) for name, v in runs.items()}, 'denominators': denominators}
