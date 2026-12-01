@@ -62,3 +62,43 @@ def cola(original, loader, device, collapse_epochs=10, align_epochs=10, collapse
             optimizer.zero_grad(); loss.backward(); optimizer.step()
         print(f'COLA align {epoch+1}/{align_epochs}')
     return model
+
+
+class Critic(nn.Module):
+    def __init__(self, model, layer, embedding=128):
+        super().__init__()
+        self.tail=copy.deepcopy(nn.Sequential(*list(model.blocks)[layer+1:]))
+        for module in self.tail.modules():
+            if hasattr(module,'reset_parameters'): module.reset_parameters()
+        self.projection=nn.Linear(model.width,embedding)
+        self.label=nn.Embedding(2,embedding)
+
+    def forward(self,z,y):
+        f=self.projection(self.tail(z).mean((2,3)))
+        return f@self.label(y).T
+
+
+def nce_bound(scores):
+    return math.log(len(scores))-F.cross_entropy(scores,torch.arange(len(scores),device=scores.device))
+
+
+def information_curve(model, loader, device, forget_class=0, epochs=10, f_lr=2e-5, g_lr=5e-4):
+    model.eval(); result=[]
+    for layer in range(len(model.blocks)-2,len(model.blocks)):
+        critic=Critic(model,layer).to(device)
+        opt=torch.optim.Adam([{'params':list(critic.tail.parameters())+list(critic.projection.parameters()),'lr':f_lr},
+                              {'params':critic.label.parameters(),'lr':g_lr}])
+        for _ in range(epochs):
+            critic.train()
+            for x,y in loader:
+                with torch.no_grad(): z=model.features(x.to(device))[layer]
+                bound=nce_bound(critic(z,(y.to(device)==forget_class).long()))
+                opt.zero_grad(); (-bound).backward(); opt.step()
+        critic.eval(); total=count=0
+        with torch.no_grad():
+            for x,y in loader:
+                z=model.features(x.to(device))[layer]
+                total+=nce_bound(critic(z,(y.to(device)==forget_class).long())).item()*len(y)
+                count+=len(y)
+        result.append(total/count)
+    return result
