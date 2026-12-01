@@ -47,3 +47,136 @@ def print_table(black, idi, recovery, rte):
     widths = [max(len(str(r[c])) for r in [head] + rows) for c in range(len(head))]
     for r in [head] + rows:
         print('  '.join(str(v).rjust(w) for v, w in zip(r, widths)))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    add = p.add_argument
+    add('--smoke', action='store_true', help='random 16x16 data, tiny model, 1 epoch per phase')
+    add('--download', action='store_true')
+    add('--data', default='data')
+    add('--output', default='outputs/eval')
+    add('--device', default='cpu')
+    add('--seed', type=int, default=0)
+    scenario = p.add_mutually_exclusive_group()
+    scenario.add_argument('--forget-class', type=int, nargs='+', help='class-wise forgetting (default: 0)')
+    scenario.add_argument('--random-forget-per-class', type=int, help='random-data forgetting, samples per class')
+    add('--original', help='Original state_dict; trained here if omitted')
+    add('--retrain', help='Retrain state_dict for the SAME split; trained here if omitted')
+    add('--epochs', type=int, default=300, help='epochs when training Original/Retrain here')
+    add('--unlearned', action='append', default=[], metavar='NAME=PATH', help='unlearned state_dict to evaluate')
+    add('--cola', action='store_true', help='also run COLA (class-wise only) and time it')
+    add('--collapse-epochs', type=int, default=10)
+    add('--align-epochs', type=int, default=10)
+    add('--controls', action='store_true', help='add head_only and random_init control models')
+    add('--control-epochs', type=int, default=10)
+    add('--idi-layers', type=int, default=2, help='last n encoder blocks (paper: 2 for ResNet-18)')
+    add('--critic-epochs', type=int, default=10)
+    add('--critic-batch', type=int, default=128)
+    add('--critic-repeats', type=int, default=3, help='independent critic seeds for IDI mean/std')
+    add('--idi-retain-fraction', type=float, default=1.0, help='fraction of D_r used by the critics')
+    add('--recovery-fraction', type=float, default=.02, help='fraction of D for the head-recovery probe')
+    add('--recovery-epochs', type=int, default=30)
+    add('--skip-recovery', action='store_true')
+    a = p.parse_args()
+
+    if a.smoke:
+        a.epochs = a.collapse_epochs = a.align_epochs = a.critic_epochs = 1
+        a.recovery_epochs = a.control_epochs = 1
+        a.critic_batch = 16
+    if a.forget_class and not all(0 <= c < 10 for c in a.forget_class):
+        p.error('forget-class must be in 0..9')
+    if a.random_forget_per_class is not None and a.random_forget_per_class <= 0:
+        p.error('random-forget-per-class must be positive')
+    if a.cola and a.random_forget_per_class:
+        p.error('only class-wise COLA is implemented (COLA+ for random forgetting is not)')
+    if not 0 < a.idi_retain_fraction <= 1:
+        p.error('idi-retain-fraction must be in (0, 1]')
+    torch.manual_seed(a.seed)
+    torch.set_num_threads(2)
+    device = a.device
+    out_dir = Path(a.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    train_aug, train, test, ytr, yte = load_data(a)
+    if a.random_forget_per_class:
+        bench = ev.random_benchmark(train, test, ytr, yte, a.random_forget_per_class, a.seed)
+    else:
+        bench = ev.classwise_benchmark(train, test, ytr, yte, a.forget_class or [0])
+
+    def loader(ds, batch=128):
+        return DataLoader(ds, batch_size=batch, shuffle=True)
+
+    def load(path):
+        model = Network(a.smoke).to(device)
+        model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+        return model
+
+    models, rte = {}, {}
+    for name, ds, ckpt in [('original', train_aug, a.original),
+                           ('retrain', Subset(train_aug, bench.retain), a.retrain)]:
+        if ckpt:
+            models[name], rte[name] = load(ckpt), None
+        else:
+            models[name], rte[name] = ev.timed(pretrain, Network(a.smoke).to(device), loader(ds), a.epochs, device)
+            torch.save(models[name].state_dict(), out_dir / f'{name}.pt')
+    for spec in a.unlearned:
+        name, _, path = spec.partition('=')
+        if not name or not path:
+            p.error(f'--unlearned expects NAME=PATH, got {spec!r}')
+        if name in RESERVED or name in models:
+            p.error(f'model name {name!r} is reserved or duplicated')
+        models[name], rte[name] = load(path), None
+    if a.cola:
+        models['cola'], rte['cola'] = ev.timed(cola, models['original'], loader(Subset(train_aug, bench.retain), 64),
+                                               device, a.collapse_epochs, a.align_epochs)
+        torch.save(models['cola'].state_dict(), out_dir / 'cola.pt')
+    if a.controls:
+        models['head_only'], rte['head_only'] = ev.timed(
+            ev.head_only_control, models['original'], Subset(train_aug, bench.retain), device,
+            a.control_epochs, seed=a.seed)
+        torch.manual_seed(a.seed)
+        models['random_init'], rte['random_init'] = Network(a.smoke).to(device), None
+
+    print('black-box metrics')
+    sets = bench.splits()
+    outs = {name: {k: ev.outputs(m, ds, device) for k, ds in sets.items()} for name, m in models.items()}
+    black = {name: ev.black_box(o, outs['retrain'], a.seed) for name, o in outs.items()}
+
+    print('IDI critics')
+    membership = ev.membership_set(bench, a.idi_retain_fraction, a.seed)
+    idi = ev.idi_report(models, membership, device, repeats=a.critic_repeats,
+                        layers=a.idi_layers, epochs=a.critic_epochs, batch=a.critic_batch)
+
+    recovery = {}
+    if not a.skip_recovery and bench.classwise:
+        print('head-recovery probe')
+        recovery = {name: ev.head_recovery(m, train_aug, bench, device, a.recovery_fraction,
+                                           a.recovery_epochs, seed=a.seed) for name, m in models.items()}
+
+    result = {
+        'synthetic_smoke': a.smoke,
+        'config': vars(a),
+        'scenario': {'type': 'classwise' if bench.classwise else 'random',
+                     'forget_classes': list(bench.forget_classes),
+                     'forget_size': len(bench.forget), 'retain_size': len(bench.retain),
+                     'forget_indices': None if bench.classwise else bench.forget},
+        'black_box': black,
+        'gap_to_retrain': ev.gaps(black),
+        'IDI': idi,
+        'head_recovery': recovery,
+        'RTE_minutes': rte,
+        'checks': ev.sanity_checks(black, idi),
+    }
+    (out_dir / 'metrics.json').write_text(json.dumps(result, indent=2), encoding='utf8')
+
+    print()
+    print_table(black, idi, recovery, rte)
+    print()
+    for name, c in result['checks'].items():
+        print(f"[{'PASS' if c['pass'] else 'FAIL'}] {name}: {c['detail']}")
+    print(f'\nsaved {out_dir / "metrics.json"}')
+
+
+if __name__ == '__main__':
+    main()
