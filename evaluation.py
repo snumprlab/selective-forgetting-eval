@@ -111,3 +111,78 @@ def accuracy(out):
 
 def _pct(value):
     return None if value is None else 100 * value
+
+
+# ---------------------------------------------------------------- MIA
+
+def _probs(out):
+    return out[0].softmax(1).clamp_min(1e-12), out[1]
+
+
+def confidence(out):
+    p, y = _probs(out)
+    return p.gather(1, y[:, None]).squeeze(1)
+
+
+def entropy(out):
+    p, _ = _probs(out)
+    return -(p * p.log()).sum(1)
+
+
+def modified_entropy(out):
+    """Song & Mittal (2021): -(1-p_y) log p_y - sum_{i!=y} p_i log(1-p_i)."""
+    p, y = _probs(out)
+    py = p.gather(1, y[:, None]).squeeze(1)
+    rest = (-(p * (1 - p).clamp_min(1e-12).log())).scatter(1, y[:, None], 0).sum(1)
+    return -(1 - py) * py.log() + rest
+
+
+MIA_FEATURES = {'confidence': confidence, 'entropy': entropy, 'm_entropy': modified_entropy}
+
+
+def fit_threshold(members, nonmembers):
+    """Best single-threshold attack by balanced accuracy.
+
+    Returns (sign, threshold, balanced_accuracy); predict member iff
+    sign * score >= threshold.
+    """
+    labels = torch.cat([torch.ones(len(members)), torch.zeros(len(nonmembers))]).double()
+    best = (1.0, math.inf, 0.5)  # predicting nobody is a member scores 0.5
+    for sign in (1.0, -1.0):
+        scores = sign * torch.cat([members, nonmembers]).double()
+        order = scores.argsort(descending=True)
+        s, l = scores[order], labels[order]
+        tpr = l.cumsum(0) / len(members)
+        fpr = (1 - l).cumsum(0) / len(nonmembers)
+        balanced = 0.5 * (tpr + 1 - fpr)
+        cut = torch.ones(len(s), dtype=torch.bool)
+        cut[:-1] = s[:-1] != s[1:]  # only cut between distinct scores
+        balanced[~cut] = -1
+        i = int(balanced.argmax())
+        if balanced[i] > best[2]:
+            best = (sign, s[i].item(), balanced[i].item())
+    return best
+
+
+def membership_inference(out, seed=0):
+    """Attack fit on retain-train (members) vs test (non-members), applied to D_f.
+
+    MIA_* = % of forget samples predicted as members; the target is Retrain's
+    value. *_shadow_acc is the attack's balanced accuracy on its own fitting
+    data: near 0.5 means the attack carries no signal and MIA is meaningless.
+    """
+    g = torch.Generator().manual_seed(seed)
+    n = min(len(out['retain'][1]), len(out['test'][1]))
+
+    def sample(o):
+        i = torch.randperm(len(o[1]), generator=g)[:n]
+        return o[0][i], o[1][i]
+
+    members, nonmembers = sample(out['retain']), sample(out['test'])
+    result = {}
+    for name, feature in MIA_FEATURES.items():
+        sign, threshold, balanced = fit_threshold(feature(members), feature(nonmembers))
+        hit = sign * feature(out['forget']).double() >= threshold
+        result[f'MIA_{name}'] = 100 * hit.float().mean().item()
+        result[f'MIA_{name}_shadow_acc'] = balanced
+    return result
