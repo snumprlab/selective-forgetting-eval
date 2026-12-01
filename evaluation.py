@@ -69,3 +69,45 @@ def random_benchmark(train, test, train_labels, test_labels, per_class, seed=0):
     chosen = set(forget)
     retain = [i for i in range(len(train_labels)) if i not in chosen]
     return Benchmark(train, test, train_labels, test_labels, forget, retain)
+
+
+# ---------------------------------------------------------------- helpers
+
+def timed(fn, *args, **kwargs):
+    """Run fn and return (result, wall-clock minutes) for RTE."""
+    start = time.perf_counter()
+    value = fn(*args, **kwargs)
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    return value, (time.perf_counter() - start) / 60
+
+
+def mean_std(values):
+    v = [x for x in values if x is not None]
+    if not v:
+        return {'mean': None, 'std': None, 'n': 0}
+    m = sum(v) / len(v)
+    s = math.sqrt(sum((x - m) ** 2 for x in v) / (len(v) - 1)) if len(v) > 1 else None
+    return {'mean': m, 'std': s, 'n': len(v)}
+
+
+@torch.no_grad()
+def outputs(model, dataset, device, batch=256):
+    """Logits and labels of a model on a dataset."""
+    model.eval()
+    logits, labels = [], []
+    for x, y in DataLoader(dataset, batch_size=batch):
+        logits.append(model(x.to(device)).float().cpu())
+        labels.append(torch.as_tensor(y))
+    if not logits:
+        return torch.empty(0, 0), torch.empty(0, dtype=torch.long)
+    return torch.cat(logits), torch.cat(labels)
+
+
+def accuracy(out):
+    logits, y = out
+    return (logits.argmax(1) == y).float().mean().item() if len(y) else None
+
+
+def _pct(value):
+    return None if value is None else 100 * value
