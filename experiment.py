@@ -55,6 +55,8 @@ def main():
         labels=torch.tensor(train.targets)
     retain=(labels!=a.forget_class).nonzero().flatten().tolist()
     forget=(labels==a.forget_class).nonzero().flatten().tolist()
+    test_labels=test.tensors[1] if a.smoke else torch.tensor(test.targets)
+    test_retain=(test_labels!=a.forget_class).nonzero().flatten().tolist()
     def loader(ds,shuffle=False,batch=128): return DataLoader(ds,batch_size=batch,shuffle=shuffle,num_workers=0)
     output=Path(a.output); output.mkdir(parents=True,exist_ok=True)
     models={}
@@ -72,6 +74,7 @@ def main():
         curves[name]=information_curve(model,loader(clean,True),a.device,a.forget_class,a.critic_epochs)
         metrics[name]={'UA':1-accuracy(model,loader(Subset(clean,forget)),a.device),
                        'RA':accuracy(model,loader(Subset(clean,retain)),a.device),
+                       'TA':accuracy(model,loader(Subset(test,test_retain)),a.device),
                        'TA_all_classes':accuracy(model,loader(test),a.device)}
     value=idi(curves['original'],curves['retrain'],curves['cola'])
     result={'synthetic_smoke':a.smoke,'config':vars(a),'MI':curves,'IDI':value,'metrics':metrics,
