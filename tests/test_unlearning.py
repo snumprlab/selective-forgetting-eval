@@ -47,3 +47,13 @@ def test_gradient_ascent_raises_forget_loss(net, data, bench):
     assert unchanged(net, before)
     loss = lambda m: torch.nn.functional.cross_entropy(*ev.outputs(m, bench.splits()['forget'], 'cpu'))
     assert loss(model) > loss(net)
+
+
+def test_l1_sparse_shrinks_weights_compared_with_finetuning(net, data, bench):
+    retain, _ = loaders(data, bench)
+    before = snapshot(net)
+    sparse = ul.l1_sparse(net, retain, 'cpu', epochs=5, alpha=1e-2)
+    plain = ul.finetune(net, retain, 'cpu', epochs=5)
+    assert unchanged(net, before)
+    norm = lambda m: sum(p.abs().sum().item() for p in m.parameters())
+    assert norm(sparse) < norm(plain)

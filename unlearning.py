@@ -57,3 +57,19 @@ def gradient_ascent(original, forget_loader, device, epochs=5, lr=1e-4):
             loss.backward()
             opt.step()
     return model
+
+
+def l1_sparse(original, retain_loader, device, epochs=10, lr=1e-2, alpha=5e-4):
+    """l1-sparse: fine-tune on D_r with an L1 penalty that decays linearly to zero."""
+    model = copy.deepcopy(original).to(device)
+    opt = _sgd(model, lr)
+    model.train()
+    for epoch in range(epochs):
+        weight = alpha * (1 - epoch / epochs)
+        for x, y in retain_loader:
+            penalty = sum(p.abs().sum() for p in model.parameters())
+            loss = F.cross_entropy(model(x.to(device)), y.to(device)) + weight * penalty
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    return model
