@@ -71,6 +71,7 @@ def main():
     add('--output', default='outputs/eval')
     add('--device', default='cpu')
     add('--seed', type=int, default=0)
+    add('--threads', type=int, help='CPU threads for PyTorch (default: PyTorch decides)')
     scenario = p.add_mutually_exclusive_group()
     scenario.add_argument('--forget-class', type=int, nargs='+', help='class-wise forgetting (default: 0)')
     scenario.add_argument('--random-forget-per-class', type=int, help='random-data forgetting, samples per class')
@@ -109,7 +110,8 @@ def main():
     if not 0 < a.idi_retain_fraction <= 1:
         p.error('idi-retain-fraction must be in (0, 1]')
     torch.manual_seed(a.seed)
-    torch.set_num_threads(2)
+    if a.threads:
+        torch.set_num_threads(a.threads)
     device = a.device
     out_dir = Path(a.output)
     out_dir.mkdir(parents=True, exist_ok=True)
