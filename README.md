@@ -1,5 +1,7 @@
 # Selective Information Forgetting: Evaluation Metrics and Verification Framework
 
+[![CI](https://github.com/snumprlab/selective-forgetting-eval/actions/workflows/ci.yml/badge.svg)](https://github.com/snumprlab/selective-forgetting-eval/actions/workflows/ci.yml)
+
 This framework checks whether a model has truly forgotten selected training data (machine unlearning), not just stopped showing it in its outputs.
 
 It is built on the Information Difference Index (IDI) from:
@@ -149,7 +151,17 @@ The default hyperparameters are generic starting points, not the paper's tuned v
 | `model.py` | CIFAR ResNet-18 (`Network`), COLA, InfoNCE critic, IDI ratio |
 | `unlearning.py` | Baseline unlearning methods: FT, RL, GA, l1-sparse |
 | `plot_results.py` | IDI and mutual information plots from `metrics.json` |
+| `tests/` | Unit and end-to-end tests |
 | `experiment.py` | Original/Retrain/COLA training and IDI on CIFAR-10 |
+
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+The tests use small random data and run on CPU in seconds. GitHub Actions runs them, plus smoke runs of both scripts, on every push to `main` and every pull request.
 
 ## Scope and assumptions
 
