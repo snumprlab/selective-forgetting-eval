@@ -9,15 +9,35 @@ from torch.utils.data import DataLoader,Subset,TensorDataset
 from model import Network,cola,information_curve,idi
 
 
-def pretrain(model,loader,epochs,device):
+def pretrain(model,loader,epochs,device,checkpoint=None,resume=False,run_id=''):
+    """Train from scratch. With a checkpoint path, the full state is saved every epoch.
+
+    resume=True continues from that file if it exists. The RNG state is restored too,
+    so on CPU a resumed run ends with the same weights as an uninterrupted one.
+    run_id describes the run; resuming a checkpoint with a different run_id is an error.
+    """
     opt=torch.optim.SGD(model.parameters(),lr=.1,momentum=.9,weight_decay=5e-4)
     scheduler=torch.optim.lr_scheduler.CosineAnnealingLR(opt,epochs)
-    for epoch in range(epochs):
+    start=0
+    if resume and checkpoint and Path(checkpoint).exists():
+        state=torch.load(checkpoint,map_location='cpu',weights_only=True)
+        if state['run_id']!=run_id:
+            raise ValueError(f"{checkpoint} belongs to a different run: {state['run_id']} (now {run_id})")
+        model.load_state_dict(state['model']); opt.load_state_dict(state['optimizer'])
+        scheduler.load_state_dict(state['scheduler']); torch.set_rng_state(state['rng'])
+        start=state['epoch']; print(f'resumed {checkpoint} at epoch {start}/{epochs}')
+    for epoch in range(start,epochs):
         model.train()
         for x,y in loader:
             loss=F.cross_entropy(model(x.to(device)),y.to(device))
             opt.zero_grad(); loss.backward(); opt.step()
         scheduler.step(); print(f'pretrain {epoch+1}/{epochs}')
+        if checkpoint:
+            # Write then rename, so an interruption never leaves a broken checkpoint.
+            temporary=Path(f'{checkpoint}.tmp')
+            torch.save({'model':model.state_dict(),'optimizer':opt.state_dict(),'scheduler':scheduler.state_dict(),
+                        'rng':torch.get_rng_state(),'epoch':epoch+1,'run_id':run_id},temporary)
+            temporary.replace(checkpoint)
     return model
 
 
