@@ -43,3 +43,18 @@ def test_baseline_methods_run_from_the_command_line(tmp_path, monkeypatch):
     for name in ('ft', 'rl', 'ga', 'l1'):
         assert name in r['IDI']['IDI'] and r['RTE_minutes'][name] > 0
         assert (tmp_path / f'{name}.pt').exists()
+
+
+def test_random_init_control_does_not_share_the_original_initialisation(tmp_path, monkeypatch):
+    inits = []
+    real = evaluate.Network
+
+    def spy(smoke):
+        model = real(smoke)
+        inits.append(model.head.weight.detach().clone())
+        return model
+
+    monkeypatch.setattr(evaluate, 'Network', spy)
+    run(monkeypatch, '--smoke', '--controls', '--critic-repeats', 1, '--output', tmp_path)
+    original, control = inits[0], inits[-1]
+    assert not original.equal(control)

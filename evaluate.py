@@ -159,7 +159,7 @@ def main():
         models['head_only'], rte['head_only'] = ev.timed(
             ev.head_only_control, models['original'], Subset(train_aug, bench.retain), device,
             a.control_epochs, seed=a.seed)
-        torch.manual_seed(a.seed)
+        torch.manual_seed(a.seed + 1)  # a.seed would recreate Original's initial weights
         models['random_init'], rte['random_init'] = Network(a.smoke).to(device), None
 
     print('black-box metrics')
