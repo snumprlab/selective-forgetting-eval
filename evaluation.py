@@ -257,15 +257,37 @@ def membership_set(bench, retain_fraction=1.0, seed=0):
     return Membership(bench.train, bench.forget + retain, bench.forget)
 
 
-def mi_curve(model, membership, device, layers=2, epochs=10, batch=128, f_lr=2e-5, g_lr=5e-4, seed=0):
-    """InfoNCE lower bound of I(Z_l; Y) for each of the last `layers` encoder blocks."""
+def split_membership(membership, holdout, seed=0):
+    """Split into (critic training, held-out) parts with the same forget/retain ratio."""
+    g = torch.Generator().manual_seed(seed)
+    flags = torch.tensor(membership.flags)
+    fit, held = [], []
+    for value in (1, 0):
+        rows = (flags == value).nonzero().flatten()
+        rows = rows[torch.randperm(len(rows), generator=g)].tolist()
+        n = round(holdout * len(rows))
+        if not 0 < n < len(rows):
+            raise ValueError(f'holdout {holdout} leaves an empty part ({len(rows)} samples with Y={value})')
+        held += rows[:n]
+        fit += rows[n:]
+    return Subset(membership, fit), Subset(membership, held)
+
+
+def mi_curve(model, membership, device, layers=2, epochs=10, batch=128, f_lr=2e-5, g_lr=5e-4, seed=0, heldout=None):
+    """InfoNCE lower bound of I(Z_l; Y) for each of the last `layers` encoder blocks.
+
+    The bound is measured on `heldout` if given, otherwise on the critic's own
+    training data, where an overfitted critic inflates it.
+    """
     model.eval()
-    batch = min(batch, len(membership))
+    batch = min(batch, len(membership), len(heldout) if heldout is not None else len(membership))
     curve = []
     for layer in range(len(model.blocks) - layers, len(model.blocks)):
         torch.manual_seed(seed + layer)
         g = torch.Generator().manual_seed(seed + layer)
         loader = DataLoader(membership, batch_size=batch, shuffle=True, drop_last=True, generator=g)
+        measure = loader if heldout is None else DataLoader(heldout, batch_size=batch, shuffle=True,
+                                                            drop_last=True, generator=g)
         critic = Critic(model, layer).to(device).requires_grad_(True)
         opt = torch.optim.Adam([
             {'params': list(critic.tail.parameters()) + list(critic.projection.parameters()), 'lr': f_lr},
@@ -282,7 +304,7 @@ def mi_curve(model, membership, device, layers=2, epochs=10, batch=128, f_lr=2e-
         critic.eval()
         total = count = 0
         with torch.no_grad():
-            for x, y in loader:
+            for x, y in measure:
                 z = model.features(x.to(device))[layer]
                 total += nce_bound(critic(z, y.to(device))).item() * len(y)
                 count += len(y)

@@ -60,3 +60,23 @@ def test_report_anchors_original_and_retrain(net, bench):
     assert report['IDI']['original']['mean'] == pytest.approx(1)
     assert report['IDI']['retrain']['mean'] == 0
     assert len(report['denominators']) == 2
+
+
+def test_membership_split_is_disjoint_and_stratified(bench):
+    members = ev.membership_set(bench)
+    fit, held = ev.split_membership(members, .25)
+    assert sorted(fit.indices + held.indices) == list(range(len(members)))
+    assert sum(members.flags[i] for i in held.indices) == round(.25 * len(bench.forget))
+    assert held.indices == ev.split_membership(members, .25)[1].indices
+    with pytest.raises(ValueError, match='empty part'):
+        ev.split_membership(members, .01)
+
+
+def test_heldout_measurement_removes_critic_overfitting(net, bench):
+    """Images are pure noise, so membership is only decodable by memorising them."""
+    fit, held = ev.split_membership(ev.membership_set(bench), .5)
+    kw = dict(layers=1, epochs=200, batch=40, f_lr=1e-2, g_lr=1e-2)
+    in_sample = ev.mi_curve(net, fit, 'cpu', **kw)[0]
+    heldout = ev.mi_curve(net, fit, 'cpu', heldout=held, **kw)[0]
+    assert in_sample > .05
+    assert heldout < in_sample
