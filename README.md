@@ -121,6 +121,7 @@ This writes `idi.png` (IDI per model) and `mi.png` (mutual information per model
 | `--critic-epochs` | 10 | Training epochs for each MI critic |
 | `--critic-repeats` | 3 | Independent critic seeds, used for IDI mean/std and the noise check |
 | `--idi-retain-fraction` | 1.0 | Fraction of D_r given to the critics (the paper reports a 4–5× speed-up with 0.1) |
+| `--idi-holdout` | 0 | Fraction of the critic data held out for measuring MI. With 0, MI is measured on the critic's own training data, where an overfitted critic inflates it |
 | `--recovery-fraction`, `--recovery-epochs` | 0.02, 30 | Settings for the head-recovery probe |
 | `--skip-recovery` | off | Skip the recovery probe |
 
@@ -186,7 +187,7 @@ This is runnable research code. It does not reproduce the paper's numbers.
 - **Choices the paper does not fully specify**:
   - SupCon temperature 0.07, with normalised features.
   - Critic: 128-dimensional embedding, Adam, learning rates 2e-5 (features) and 5e-4 (labels), 10 epochs.
-  - The critics are trained and evaluated on the non-augmented training set at its natural forget/retain ratio.
+  - The critics are trained on the non-augmented training set at its natural forget/retain ratio. By default MI is measured on the same data; `--idi-holdout` measures it on held-out samples instead. Do not compare IDI values obtained with different settings.
   - MI values are finite-batch lower bounds, not certified estimates, so report several seeds before interpreting small IDI differences.
 - **Measurement details**: MIA uses single-threshold attacks, not necessarily the paper's exact attack. U-LiRA and white-box MIA are not implemented. Random-data forgetting uses the binary forget indicator as Y. Head-recovery probe settings (Adam, lr 1e-3, 30 epochs) are not given in the paper.
 - **Test accuracy**: TA excludes the forgotten classes, following the paper's tables. `experiment.py` also reports `TA_all_classes`, which includes them.
