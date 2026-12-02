@@ -24,3 +24,7 @@ jobs:
       - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]"
       - run: pytest -q
+      - name: Smoke runs
+        run: |
+          python experiment.py --smoke --output outputs/experiment
+          python evaluate.py --smoke --cola --controls --output outputs/eval
