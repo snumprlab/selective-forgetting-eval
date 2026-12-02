@@ -28,3 +28,4 @@ jobs:
         run: |
           python experiment.py --smoke --output outputs/experiment
           python evaluate.py --smoke --cola --controls --output outputs/eval
+          SEEDS="0 1" OUT=outputs/seeds scripts/run_seeds.sh --smoke --idi-holdout 0.25
