@@ -93,6 +93,8 @@ def main():
     add('--critic-batch', type=int, default=128)
     add('--critic-repeats', type=int, default=3, help='independent critic seeds for IDI mean/std')
     add('--idi-retain-fraction', type=float, default=1.0, help='fraction of D_r used by the critics')
+    add('--idi-holdout', type=float, default=0.0,
+        help='fraction of the critic data held out for measuring MI (0: measure on the training data)')
     add('--recovery-fraction', type=float, default=.02, help='fraction of D for the head-recovery probe')
     add('--recovery-epochs', type=int, default=30)
     add('--skip-recovery', action='store_true')
@@ -110,6 +112,8 @@ def main():
         p.error('only class-wise COLA is implemented (COLA+ for random forgetting is not)')
     if not 0 < a.idi_retain_fraction <= 1:
         p.error('idi-retain-fraction must be in (0, 1]')
+    if not 0 <= a.idi_holdout < 1:
+        p.error('idi-holdout must be in [0, 1)')
     torch.manual_seed(a.seed)
     if a.threads:
         torch.set_num_threads(a.threads)
@@ -177,7 +181,10 @@ def main():
 
     print('IDI critics')
     membership = ev.membership_set(bench, a.idi_retain_fraction, a.seed)
-    idi = ev.idi_report(models, membership, device, repeats=a.critic_repeats,
+    heldout = None
+    if a.idi_holdout:
+        membership, heldout = ev.split_membership(membership, a.idi_holdout, a.seed)
+    idi = ev.idi_report(models, membership, device, heldout=heldout, repeats=a.critic_repeats,
                         layers=a.idi_layers, epochs=a.critic_epochs, batch=a.critic_batch)
 
     recovery = {}

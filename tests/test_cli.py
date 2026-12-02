@@ -31,7 +31,7 @@ def test_random_smoke_run_with_checkpoints(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('args', [['--forget-class', 10], ['--random-forget-per-class', 2, '--cola'],
-                                  ['--idi-retain-fraction', 0]])
+                                  ['--idi-retain-fraction', 0], ['--idi-holdout', 1]])
 def test_invalid_arguments_are_rejected(args, tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         run(monkeypatch, '--smoke', '--output', tmp_path, *args)
@@ -84,3 +84,13 @@ def test_interrupted_run_resumes_to_the_same_result(tmp_path, monkeypatch):
     assert full['black_box'] == cut['black_box'] and full['IDI'] == cut['IDI']
     assert cut['RTE_minutes']['original'] is None
     assert not list((tmp_path / 'cut').glob('*.resume.pt'))
+
+
+def test_holdout_option_changes_the_measurement(tmp_path, monkeypatch):
+    results = []
+    for holdout in (0, .25):
+        out = tmp_path / str(holdout)
+        run(monkeypatch, '--smoke', '--critic-repeats', 1, '--idi-holdout', holdout, '--output', out)
+        results.append(json.loads((out / 'metrics.json').read_text()))
+    assert results[0]['black_box'] == results[1]['black_box']
+    assert results[0]['IDI']['MI'] != results[1]['IDI']['MI']
