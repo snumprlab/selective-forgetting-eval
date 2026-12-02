@@ -78,6 +78,7 @@ def main():
     add('--original', help='Original state_dict; trained here if omitted')
     add('--retrain', help='Retrain state_dict for the SAME split; trained here if omitted')
     add('--epochs', type=int, default=300, help='epochs when training Original/Retrain here')
+    add('--resume', action='store_true', help='continue interrupted Original/Retrain training in --output')
     add('--unlearned', action='append', default=[], metavar='NAME=PATH', help='unlearned state_dict to evaluate')
     add('--cola', action='store_true', help='also run COLA (class-wise only) and time it')
     add('--collapse-epochs', type=int, default=10)
@@ -131,12 +132,19 @@ def main():
         return model
 
     models, rte = {}, {}
+    run_id = json.dumps({'smoke': a.smoke, 'seed': a.seed, 'epochs': a.epochs,
+                         'forget_classes': list(bench.forget_classes), 'random_per_class': a.random_forget_per_class})
     for name, ds, ckpt in [('original', train_aug, a.original),
                            ('retrain', Subset(train_aug, bench.retain), a.retrain)]:
         if ckpt:
             models[name], rte[name] = load(ckpt), None
         else:
-            models[name], rte[name] = ev.timed(pretrain, Network(a.smoke).to(device), loader(ds), a.epochs, device)
+            state = out_dir / f'{name}.resume.pt'
+            resumed = a.resume and state.exists()
+            models[name], rte[name] = ev.timed(pretrain, Network(a.smoke).to(device), loader(ds), a.epochs, device,
+                                               state, a.resume, run_id)
+            if resumed:
+                rte[name] = None  # this session only timed part of the training
             torch.save(models[name].state_dict(), out_dir / f'{name}.pt')
     for spec in a.unlearned:
         name, _, path = spec.partition('=')
@@ -193,6 +201,8 @@ def main():
         'checks': ev.sanity_checks(black, idi),
     }
     (out_dir / 'metrics.json').write_text(json.dumps(result, indent=2), encoding='utf8')
+    for name in ('original', 'retrain'):
+        (out_dir / f'{name}.resume.pt').unlink(missing_ok=True)
 
     print()
     print_table(black, idi, recovery, rte)

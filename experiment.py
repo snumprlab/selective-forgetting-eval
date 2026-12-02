@@ -56,6 +56,7 @@ def main():
     p.add_argument('--epochs',type=int,default=300); p.add_argument('--collapse-epochs',type=int,default=10)
     p.add_argument('--align-epochs',type=int,default=10); p.add_argument('--critic-epochs',type=int,default=10)
     p.add_argument('--forget-class',type=int,default=0); p.add_argument('--seed',type=int,default=0)
+    p.add_argument('--resume',action='store_true',help='continue interrupted Original/Retrain training in --output')
     p.add_argument('--device',default='cpu'); p.add_argument('--original'); p.add_argument('--retrain')
     a=p.parse_args(); torch.manual_seed(a.seed); torch.set_num_threads(2)
     if not 0<=a.forget_class<10: p.error('forget-class must be 0..9')
@@ -80,10 +81,11 @@ def main():
     def loader(ds,shuffle=False,batch=128): return DataLoader(ds,batch_size=batch,shuffle=shuffle,num_workers=0)
     output=Path(a.output); output.mkdir(parents=True,exist_ok=True)
     models={}
+    run_id=json.dumps({'smoke':a.smoke,'seed':a.seed,'epochs':a.epochs,'forget_class':a.forget_class})
     for name,ds,checkpoint in [('original',train,a.original),('retrain',Subset(train,retain),a.retrain)]:
         model=Network(a.smoke).to(a.device)
         if checkpoint: model.load_state_dict(torch.load(checkpoint,map_location=a.device,weights_only=True))
-        else: pretrain(model,loader(ds,True),a.epochs,a.device)
+        else: pretrain(model,loader(ds,True),a.epochs,a.device,output/f'{name}.resume.pt',a.resume,run_id)
         models[name]=model
         torch.save(model.state_dict(),output/f'{name}.pt')
     models['cola']=cola(models['original'],loader(Subset(train,retain),True,64),a.device,a.collapse_epochs,a.align_epochs)
@@ -100,6 +102,7 @@ def main():
     result={'synthetic_smoke':a.smoke,'config':vars(a),'MI':curves,'IDI':value,'metrics':metrics,
             'denominator':sum(o-r for o,r in zip(curves['original'],curves['retrain']))}
     (output/'metrics.json').write_text(json.dumps(result,indent=2,allow_nan=False),encoding='utf8')
+    for name in ('original','retrain'): (output/f'{name}.resume.pt').unlink(missing_ok=True)
     print(json.dumps(result))
 
 

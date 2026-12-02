@@ -58,3 +58,29 @@ def test_random_init_control_does_not_share_the_original_initialisation(tmp_path
     run(monkeypatch, '--smoke', '--controls', '--critic-repeats', 1, '--output', tmp_path)
     original, control = inits[0], inits[-1]
     assert not original.equal(control)
+
+
+def test_interrupted_run_resumes_to_the_same_result(tmp_path, monkeypatch):
+    common = ['--smoke', '--critic-repeats', 1]
+    run(monkeypatch, *common, '--output', tmp_path / 'full')
+
+    real = evaluate.pretrain
+    calls = []
+
+    def stop_before_retrain(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return real(*args)
+
+    monkeypatch.setattr(evaluate, 'pretrain', stop_before_retrain)
+    with pytest.raises(KeyboardInterrupt):
+        run(monkeypatch, *common, '--output', tmp_path / 'cut')
+    assert (tmp_path / 'cut' / 'original.resume.pt').exists()
+    monkeypatch.setattr(evaluate, 'pretrain', real)
+    run(monkeypatch, *common, '--resume', '--output', tmp_path / 'cut')
+
+    full, cut = (json.loads((tmp_path / d / 'metrics.json').read_text()) for d in ('full', 'cut'))
+    assert full['black_box'] == cut['black_box'] and full['IDI'] == cut['IDI']
+    assert cut['RTE_minutes']['original'] is None
+    assert not list((tmp_path / 'cut').glob('*.resume.pt'))
