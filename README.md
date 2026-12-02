@@ -176,3 +176,19 @@ This is runnable research code. It does not reproduce the paper's numbers.
   - MI values are finite-batch lower bounds, not certified estimates, so report several seeds before interpreting small IDI differences.
 - **Measurement details**: MIA uses single-threshold attacks, not necessarily the paper's exact attack. U-LiRA and white-box MIA are not implemented. Random-data forgetting uses the binary forget indicator as Y. Head-recovery probe settings (Adam, lr 1e-3, 30 epochs) are not given in the paper.
 - **Test accuracy**: TA excludes the forgotten classes, following the paper's tables. `experiment.py` also reports `TA_all_classes`, which includes them.
+
+## Citation
+
+If you use IDI or COLA, cite the original paper:
+
+```bibtex
+@misc{jeon2025informationtheoreticevaluationmetric,
+      title={An Information Theoretic Evaluation Metric For Strong Unlearning},
+      author={Dongjae Jeon and Wonje Jeung and Taeheon Kim and Albert No and Jonghyun Choi},
+      year={2025},
+      eprint={2405.17878},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2405.17878},
+}
+```
