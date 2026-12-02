@@ -91,6 +91,19 @@ If `--original` or `--retrain` is omitted, that model is trained in the run (300
 
 The run prints a summary table and the check results, and writes everything to `<output>/metrics.json`: per-layer MI curves, IDI per run, black-box metrics, gaps, recovery, RTE, checks and the full configuration.
 
+### Several seeds and interrupted runs
+
+```bash
+SEEDS="0 1 2 3 4" OUT=outputs/cifar10 scripts/run_seeds.sh \
+  --data data --device cuda --forget-class 0 --cola --controls
+```
+
+This trains and evaluates every seed, then writes the mean ± std over seeds to `summary.md` and `summary.json`. It also counts how many seeds passed each verification check. `aggregate.py` does the last step on its own and refuses to combine runs with different settings.
+
+If the run is interrupted, run the same command again. Finished seeds are skipped, and Original/Retrain training continues from its last completed epoch. For a single run, add `--resume` to `evaluate.py` or `experiment.py`. Only Original/Retrain training is resumable; later phases start over. RTE is left empty for a model whose training was resumed.
+
+The seeds are only independent if each one trains its own Original and Retrain, so do not pass `--original` or `--retrain` here.
+
 ### Plots
 
 ```bash
@@ -152,6 +165,7 @@ The default hyperparameters are generic starting points, not the paper's tuned v
 | `unlearning.py` | Baseline unlearning methods: FT, RL, GA, l1-sparse |
 | `plot_results.py` | IDI and mutual information plots from `metrics.json` |
 | `tests/` | Unit and end-to-end tests |
+| `aggregate.py`, `scripts/run_seeds.sh` | Multi-seed runs and mean ± std tables |
 | `experiment.py` | Original/Retrain/COLA training and IDI on CIFAR-10 |
 
 ## Tests
