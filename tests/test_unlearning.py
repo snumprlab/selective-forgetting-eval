@@ -38,3 +38,12 @@ def test_random_label_never_trains_on_the_true_forget_label(net, data, bench, mo
     for start in range(0, len(seen), per_epoch):
         relabelled = torch.cat(seen[start:start + len(forget)])
         assert (relabelled != 0).all() and (relabelled < 10).all()  # class 0 is forgotten
+
+
+def test_gradient_ascent_raises_forget_loss(net, data, bench):
+    _, forget = loaders(data, bench)
+    before = snapshot(net)
+    model = ul.gradient_ascent(net, forget, 'cpu', epochs=5, lr=1e-2)
+    assert unchanged(net, before)
+    loss = lambda m: torch.nn.functional.cross_entropy(*ev.outputs(m, bench.splits()['forget'], 'cpu'))
+    assert loss(model) > loss(net)

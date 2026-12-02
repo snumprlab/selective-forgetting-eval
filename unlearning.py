@@ -43,3 +43,17 @@ def random_label(original, retain_loader, forget_loader, device, epochs=10, lr=1
                 loss.backward()
                 opt.step()
     return model
+
+
+def gradient_ascent(original, forget_loader, device, epochs=5, lr=1e-4):
+    """GA: maximise the loss on D_f. Uses no retain data, so watch RA and TA."""
+    model = copy.deepcopy(original).to(device)
+    opt = _sgd(model, lr)
+    model.train()
+    for _ in range(epochs):
+        for x, y in forget_loader:
+            loss = -F.cross_entropy(model(x.to(device)), y.to(device))
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    return model
