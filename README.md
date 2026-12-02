@@ -175,4 +175,4 @@ This is runnable research code. It does not reproduce the paper's numbers.
   - The critics are trained and evaluated on the non-augmented training set at its natural forget/retain ratio.
   - MI values are finite-batch lower bounds, not certified estimates, so report several seeds before interpreting small IDI differences.
 - **Measurement details**: MIA uses single-threshold attacks, not necessarily the paper's exact attack. U-LiRA and white-box MIA are not implemented. Random-data forgetting uses the binary forget indicator as Y. Head-recovery probe settings (Adam, lr 1e-3, 30 epochs) are not given in the paper.
-- **Two TA columns**: `evaluate.py` reports TA without the forgotten classes, following the paper's tables. `experiment.py` reports `TA_all_classes`, which includes them.
+- **Test accuracy**: TA excludes the forgotten classes, following the paper's tables. `experiment.py` also reports `TA_all_classes`, which includes them.
