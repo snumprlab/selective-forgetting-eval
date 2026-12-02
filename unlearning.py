@@ -26,3 +26,20 @@ def finetune(original, retain_loader, device, epochs=10, lr=1e-2):
             loss.backward()
             opt.step()
     return model
+
+
+def random_label(original, retain_loader, forget_loader, device, epochs=10, lr=1e-2, num_classes=10):
+    """RL: each epoch, fit D_f to random wrong labels, then repair on D_r."""
+    model = copy.deepcopy(original).to(device)
+    opt = _sgd(model, lr)
+    model.train()
+    for _ in range(epochs):
+        for loader, relabel in ((forget_loader, True), (retain_loader, False)):
+            for x, y in loader:
+                if relabel:
+                    y = (y + torch.randint(1, num_classes, y.shape)) % num_classes  # never the true label
+                loss = F.cross_entropy(model(x.to(device)), y.to(device))
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+    return model

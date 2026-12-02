@@ -24,3 +24,17 @@ def test_finetune_learns_retain_data_and_keeps_original(net, data, bench):
     assert unchanged(net, before) and not unchanged(model, before)
     sets = bench.splits()
     assert ev.accuracy(ev.outputs(model, sets['retain'], 'cpu')) > ev.accuracy(ev.outputs(net, sets['retain'], 'cpu'))
+
+
+def test_random_label_never_trains_on_the_true_forget_label(net, data, bench, monkeypatch):
+    retain, forget = loaders(data, bench)
+    seen = []
+    real = ul.F.cross_entropy
+    monkeypatch.setattr(ul.F, 'cross_entropy', lambda p, y: seen.append(y.clone()) or real(p, y))
+    before = snapshot(net)
+    ul.random_label(net, retain, forget, 'cpu', epochs=3)
+    assert unchanged(net, before)
+    per_epoch = len(forget) + len(retain)
+    for start in range(0, len(seen), per_epoch):
+        relabelled = torch.cat(seen[start:start + len(forget)])
+        assert (relabelled != 0).all() and (relabelled < 10).all()  # class 0 is forgotten
