@@ -1,0 +1,37 @@
+import json
+import sys
+
+import pytest
+
+import evaluate
+
+
+def run(monkeypatch, *args):
+    monkeypatch.setattr(sys, 'argv', ['evaluate.py', *map(str, args)])
+    evaluate.main()
+
+
+def test_classwise_smoke_run(tmp_path, monkeypatch):
+    run(monkeypatch, '--smoke', '--cola', '--controls', '--critic-repeats', 1, '--output', tmp_path)
+    r = json.loads((tmp_path / 'metrics.json').read_text())
+    models = {'original', 'retrain', 'cola', 'head_only', 'random_init'}
+    assert set(r['black_box']) == set(r['IDI']['IDI']) == set(r['head_recovery']) == models
+    assert r['scenario']['forget_classes'] == [0]
+
+
+def test_random_smoke_run_with_checkpoints(tmp_path, monkeypatch):
+    common = ['--smoke', '--random-forget-per-class', 2, '--critic-repeats', 1, '--output', tmp_path]
+    run(monkeypatch, *common)
+    original, retrain = tmp_path / 'original.pt', tmp_path / 'retrain.pt'
+    run(monkeypatch, *common, '--original', original, '--retrain', retrain, '--unlearned', f'mine={original}')
+    r = json.loads((tmp_path / 'metrics.json').read_text())
+    assert len(r['scenario']['forget_indices']) == 20
+    assert r['black_box']['mine'] == r['black_box']['original']
+    assert r['RTE_minutes']['mine'] is None
+
+
+@pytest.mark.parametrize('args', [['--forget-class', 10], ['--random-forget-per-class', 2, '--cola'],
+                                  ['--idi-retain-fraction', 0]])
+def test_invalid_arguments_are_rejected(args, tmp_path, monkeypatch):
+    with pytest.raises(SystemExit):
+        run(monkeypatch, '--smoke', '--output', tmp_path, *args)
