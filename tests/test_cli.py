@@ -35,3 +35,11 @@ def test_random_smoke_run_with_checkpoints(tmp_path, monkeypatch):
 def test_invalid_arguments_are_rejected(args, tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         run(monkeypatch, '--smoke', '--output', tmp_path, *args)
+
+
+def test_baseline_methods_run_from_the_command_line(tmp_path, monkeypatch):
+    run(monkeypatch, '--smoke', '--methods', 'ft', 'rl', 'ga', 'l1', '--critic-repeats', 1, '--output', tmp_path)
+    r = json.loads((tmp_path / 'metrics.json').read_text())
+    for name in ('ft', 'rl', 'ga', 'l1'):
+        assert name in r['IDI']['IDI'] and r['RTE_minutes'][name] > 0
+        assert (tmp_path / f'{name}.pt').exists()

@@ -7,10 +7,23 @@ import torch
 from torch.utils.data import DataLoader, Subset, TensorDataset
 
 import evaluation as ev
+import unlearning as ul
 from experiment import pretrain
 from model import Network, cola
 
-RESERVED = {'original', 'retrain', 'cola', 'head_only', 'random_init'}
+METHODS = ('ft', 'rl', 'ga', 'l1')
+RESERVED = {'original', 'retrain', 'cola', 'head_only', 'random_init', *METHODS}
+
+
+def run_method(name, original, retain, forget, device, **overrides):
+    """Run one baseline from unlearning.py on the retain/forget loaders."""
+    if name == 'ft':
+        return ul.finetune(original, retain, device, **overrides)
+    if name == 'rl':
+        return ul.random_label(original, retain, forget, device, **overrides)
+    if name == 'ga':
+        return ul.gradient_ascent(original, forget, device, **overrides)
+    return ul.l1_sparse(original, retain, device, **overrides)
 
 
 def load_data(a):
@@ -68,6 +81,9 @@ def main():
     add('--cola', action='store_true', help='also run COLA (class-wise only) and time it')
     add('--collapse-epochs', type=int, default=10)
     add('--align-epochs', type=int, default=10)
+    add('--methods', nargs='+', choices=METHODS, default=[], help='baselines from unlearning.py to run and time')
+    add('--method-epochs', type=int, help='override the default epochs of every baseline')
+    add('--method-lr', type=float, help='override the default learning rate of every baseline')
     add('--controls', action='store_true', help='add head_only and random_init control models')
     add('--control-epochs', type=int, default=10)
     add('--idi-layers', type=int, default=2, help='last n encoder blocks (paper: 2 for ResNet-18)')
@@ -82,7 +98,7 @@ def main():
 
     if a.smoke:
         a.epochs = a.collapse_epochs = a.align_epochs = a.critic_epochs = 1
-        a.recovery_epochs = a.control_epochs = 1
+        a.recovery_epochs = a.control_epochs = a.method_epochs = 1
         a.critic_batch = 16
     if a.forget_class and not all(0 <= c < 10 for c in a.forget_class):
         p.error('forget-class must be in 0..9')
@@ -131,6 +147,12 @@ def main():
         models['cola'], rte['cola'] = ev.timed(cola, models['original'], loader(Subset(train_aug, bench.retain), 64),
                                                device, a.collapse_epochs, a.align_epochs)
         torch.save(models['cola'].state_dict(), out_dir / 'cola.pt')
+    overrides = {k: v for k, v in (('epochs', a.method_epochs), ('lr', a.method_lr)) if v is not None}
+    for name in dict.fromkeys(a.methods):
+        models[name], rte[name] = ev.timed(
+            run_method, name, models['original'], loader(Subset(train_aug, bench.retain)),
+            loader(Subset(train_aug, bench.forget)), device, **overrides)
+        torch.save(models[name].state_dict(), out_dir / f'{name}.pt')
     if a.controls:
         models['head_only'], rte['head_only'] = ev.timed(
             ev.head_only_control, models['original'], Subset(train_aug, bench.retain), device,
