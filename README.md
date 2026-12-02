@@ -113,6 +113,24 @@ python experiment.py --download --data data --device cuda --forget-class 0 --out
 
 COLA has two stages. The collapse stage trains the encoder with a supervised contrastive loss on retain samples. The align stage resets the head and fine-tunes all weights with cross-entropy on the retain set. Only class-wise COLA is implemented; COLA+ for random-data forgetting is not.
 
+## Baseline unlearning methods
+
+`--methods` runs simple baselines from `unlearning.py`, times them and evaluates them next to your model:
+
+```bash
+python evaluate.py --data data --device cuda --forget-class 0 \
+  --original original.pt --retrain retrain.pt --methods ft rl ga l1 --cola --controls
+```
+
+| Name | Method | Data used |
+|---|---|---|
+| `ft` | Fine-tuning on the retain set | D_r |
+| `rl` | Random wrong labels on the forget set, then repair on the retain set, every epoch | D_f, D_r |
+| `ga` | Gradient ascent on the forget set | D_f |
+| `l1` | Fine-tuning with an L1 penalty that decays linearly to zero | D_r |
+
+The default hyperparameters are generic starting points, not the paper's tuned values. Tune them before comparing methods. `--method-epochs` and `--method-lr` override the defaults for every selected method.
+
 ## Files
 
 | File | Contents |
@@ -120,6 +138,7 @@ COLA has two stages. The collapse stage trains the encoder with a supervised con
 | `evaluation.py` | Forgetting scenarios, black-box metrics, MIA, JSD, IDI estimation, recovery probe, control models, verification checks |
 | `evaluate.py` | Evaluation command-line tool |
 | `model.py` | CIFAR ResNet-18 (`Network`), COLA, InfoNCE critic, IDI ratio |
+| `unlearning.py` | Baseline unlearning methods: FT, RL, GA, l1-sparse |
 | `experiment.py` | Original/Retrain/COLA training and IDI on CIFAR-10 |
 
 ## Scope and assumptions
