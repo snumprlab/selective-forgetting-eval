@@ -89,6 +89,15 @@ If `--original` or `--retrain` is omitted, that model is trained in the run (300
 
 The run prints a summary table and the check results, and writes everything to `<output>/metrics.json`: per-layer MI curves, IDI per run, black-box metrics, gaps, recovery, RTE, checks and the full configuration.
 
+### Plots
+
+```bash
+pip install matplotlib
+python plot_results.py outputs/eval/metrics.json
+```
+
+This writes `idi.png` (IDI per model) and `mi.png` (mutual information per model and block) next to `metrics.json`. Markers show the mean and bars the standard deviation over critic seeds.
+
 ### Main options
 
 | Option | Default | Purpose |
@@ -139,6 +148,7 @@ The default hyperparameters are generic starting points, not the paper's tuned v
 | `evaluate.py` | Evaluation command-line tool |
 | `model.py` | CIFAR ResNet-18 (`Network`), COLA, InfoNCE critic, IDI ratio |
 | `unlearning.py` | Baseline unlearning methods: FT, RL, GA, l1-sparse |
+| `plot_results.py` | IDI and mutual information plots from `metrics.json` |
 | `experiment.py` | Original/Retrain/COLA training and IDI on CIFAR-10 |
 
 ## Scope and assumptions
