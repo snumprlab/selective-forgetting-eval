@@ -3,6 +3,8 @@ name = "selective-forgetting-eval"
 version = "0.1.0"
 description = "Evaluation metrics and verification framework for selective information forgetting (machine unlearning)"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["torch>=2.6", "torchvision>=0.21", "numpy>=1.26", "Pillow>=10"]
 
@@ -11,7 +13,7 @@ dev = ["pytest>=8", "matplotlib>=3.8"]
 plot = ["matplotlib>=3.8"]
 
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
