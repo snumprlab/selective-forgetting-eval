@@ -207,3 +207,7 @@ If you use IDI or COLA, cite the original paper:
       url={https://arxiv.org/abs/2405.17878},
 }
 ```
+
+## License
+
+This code is released under the [MIT License](LICENSE). The IDI metric and COLA method are from the paper cited above.
